@@ -1,122 +1,212 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+import { useMemo, useState } from 'react'
+import { BrowserRouter, useLocation, useNavigate } from 'react-router-dom'
+import {
+  Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Bell,
+  Brain, CalendarDays, Check, ChevronDown, ChevronRight,
+  CircleHelp, Clock3, Dumbbell, Flame, Footprints, Heart, Home, LogOut,
+  Menu, Moon, MoreHorizontal, Plus, Salad, Settings, Sparkles, Target,
+  TrendingUp, UserRound, Droplets, Pencil, X,
+} from 'lucide-react'
+import {
+  Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip,
+  XAxis, YAxis,
+} from 'recharts'
 import './App.css'
+import { fitnessCoach } from './services/coach'
+import { loadDemoData, saveDemoData } from './services/demoStorage'
 
+type Section = 'Dashboard' | 'My Profile' | 'Workout Planner' | 'Nutrition' | 'Activity Tracker' | 'Sleep & Wellness' | 'Progress Reports' | 'AI Assistant' | 'Settings'
+type UserProfile = { name: string; age: number; gender: string; height: number; weight: number; goal: string; experience: string; workout: string; days: number; diet: string }
+type Meal = { id: number; name: string; meal: string; calories: number; protein: number; carbs: number; fat: number }
+type Workout = { id: number; name: string; category: string; duration: number; day: string; complete: boolean }
+const navGroups: { label: string; items: { name: Section; icon: typeof Home }[] }[] = [
+  { label: 'MENU', items: [{ name: 'Dashboard', icon: Home }, { name: 'My Profile', icon: UserRound }, { name: 'Workout Planner', icon: Dumbbell }, { name: 'Nutrition', icon: Salad }, { name: 'Activity Tracker', icon: Activity }, { name: 'Sleep & Wellness', icon: Moon }, { name: 'Progress Reports', icon: TrendingUp }] },
+  { label: 'SUPPORT', items: [{ name: 'AI Assistant', icon: Brain }, { name: 'Settings', icon: Settings }] },
+]
+const weekData = [{ day: 'Mon', steps: 6800, goal: 8000 }, { day: 'Tue', steps: 9200, goal: 8000 }, { day: 'Wed', steps: 7400, goal: 8000 }, { day: 'Thu', steps: 11200, goal: 8000 }, { day: 'Fri', steps: 8600, goal: 8000 }, { day: 'Sat', steps: 5400, goal: 8000 }, { day: 'Sun', steps: 7800, goal: 8000 }]
+function activityData(period: string) {
+  if (period.toLowerCase().includes('month')) return [{ day: 'Week 1', steps: 48600, goal: 56000 }, { day: 'Week 2', steps: 52400, goal: 56000 }, { day: 'Week 3', steps: 56100, goal: 56000 }, { day: 'Week 4', steps: 43800, goal: 56000 }]
+  if (period === 'Last week') return weekData.map((point, index) => ({ ...point, steps: Math.round(point.steps * [0.91, 1.08, 0.94, 0.88, 1.12, 0.96, 1.03][index]) }))
+  return weekData
+}
+const initialMeals: Meal[] = [
+  { id: 1, name: 'Greek yogurt & berries', meal: 'Breakfast', calories: 320, protein: 24, carbs: 38, fat: 8 },
+  { id: 2, name: 'Grilled chicken salad', meal: 'Lunch', calories: 480, protein: 42, carbs: 32, fat: 18 },
+  { id: 3, name: 'Almond butter toast', meal: 'Snack', calories: 220, protein: 8, carbs: 24, fat: 12 },
+]
+const initialWorkouts: Workout[] = [
+  { id: 1, name: 'Full body strength', category: 'Strength', duration: 45, day: 'Today', complete: true },
+  { id: 2, name: 'Easy recovery run', category: 'Cardio', duration: 30, day: 'Yesterday', complete: true },
+  { id: 3, name: 'Upper body focus', category: 'Strength', duration: 40, day: 'Tomorrow', complete: false },
+]
+const defaults: UserProfile = { name: 'Alex Morgan', age: 28, gender: 'Prefer not to say', height: 172, weight: 72.4, goal: 'Build strength', experience: 'Intermediate', workout: 'Strength training', days: 4, diet: 'Balanced' }
 function App() {
-  const [count, setCount] = useState(0)
+  return <BrowserRouter><AppContent /></BrowserRouter>
+}
+export default App
+const sectionPaths: Record<Section, string> = { 'Dashboard': '/', 'My Profile': '/profile', 'Workout Planner': '/workouts', 'Nutrition': '/nutrition', 'Activity Tracker': '/activity', 'Sleep & Wellness': '/wellness', 'Progress Reports': '/progress', 'AI Assistant': '/assistant', 'Settings': '/settings' }
+function getSection(pathname: string): Section { return (Object.entries(sectionPaths).find(([, path]) => path === pathname)?.[0] as Section | undefined) ?? 'Dashboard' }
+function AppContent() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const section = getSection(location.pathname)
+  const [profile, setProfile] = useState(() => loadDemoData('profile', defaults))
+  const [meals, setMeals] = useState(() => loadDemoData('meals', initialMeals))
+  const [workouts, setWorkouts] = useState(() => loadDemoData('workouts', initialWorkouts))
+  const [water, setWater] = useState(() => loadDemoData('water', 5))
+  const [steps, setSteps] = useState(() => loadDemoData('steps', 7824))
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => loadDemoData('theme', 'light'))
+  const [modal, setModal] = useState<'meal' | 'workout' | 'weight' | null>(null)
+  const [editingMeal, setEditingMeal] = useState<Meal | null>(null)
+  const [editingWorkout, setEditingWorkout] = useState<Workout | null>(null)
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [toast, setToast] = useState('')
+  const [signedIn, setSignedIn] = useState(() => loadDemoData('signedIn', true))
+  const [onboarding, setOnboarding] = useState(false)
+  const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot'>('login')
+  const [chat, setChat] = useState<{ role: 'assistant' | 'user'; text: string }[]>(() => loadDemoData('chat', [{ role: 'assistant', text: 'I’m your FitLife coach. Ask about workouts, nutrition, recovery, or your goals. I use a local knowledge fallback, not a live AI model.' }]))
+  const [chatInput, setChatInput] = useState('')
+  const [chatPending, setChatPending] = useState(false)
+  const [period, setPeriod] = useState('This week')
+  const bmi = (profile.weight / ((profile.height / 100) ** 2)).toFixed(1)
+  const calories = meals.reduce((sum, meal) => sum + meal.calories, 0)
+  const protein = meals.reduce((sum, meal) => sum + meal.protein, 0)
+  const flash = (message: string) => { setToast(message); window.setTimeout(() => setToast(''), 2600) }
+  const changeProfile = (next: UserProfile) => { setProfile(next); saveDemoData('profile', next) }
+  const changeMeals = (next: Meal[]) => { setMeals(next); saveDemoData('meals', next) }
+  const changeWorkouts = (next: Workout[]) => { setWorkouts(next); saveDemoData('workouts', next) }
+  const changeWater = (next: number) => { setWater(next); saveDemoData('water', next) }
+  const changeSteps = (next: number) => { setSteps(next); saveDemoData('steps', next) }
+  const generateWorkoutPlan = () => {
+    const names = profile.workout.toLowerCase().includes('yoga') ? ['Mobility & yoga', 'Gentle flow', 'Core & balance', 'Recovery yoga', 'Full body flow', 'Stretch & breathe'] : ['Full body strength', 'Cardio and core', 'Lower body strength', 'Active recovery', 'Upper body strength', 'Light cardio']
+    const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+    const plan = days.slice(0, profile.days).map((day, i) => ({ id: Date.now() + i, name: names[i], category: i === 1 || i === 5 ? 'Cardio' : 'Strength', duration: 40, day, complete: false }))
+    changeWorkouts(plan)
+    flash('Personalized weekly workout plan generated')
+  }
+  const closeModal = () => { setModal(null); setEditingMeal(null); setEditingWorkout(null) }
+  const saveEntry = (data: Record<string, string | number>) => {
+    if (modal === 'meal') {
+      const record = data as Omit<Meal, 'id'>
+      changeMeals(editingMeal ? meals.map(meal => meal.id === editingMeal.id ? { ...record, id: meal.id } : meal) : [...meals, { ...record, id: Date.now() }])
+    }
+    if (modal === 'workout') {
+      const record = data as Omit<Workout, 'id' | 'complete'>
+      changeWorkouts(editingWorkout ? workouts.map(workout => workout.id === editingWorkout.id ? { ...record, id: workout.id, complete: workout.complete } : workout) : [{ ...record, id: Date.now(), complete: false }, ...workouts])
+    }
+    if (modal === 'weight') changeProfile({ ...profile, weight: (data as { weight: number }).weight })
+    closeModal()
+    flash('Your update has been saved')
+  }
+  const openSection = (name: Section) => { setSidebarOpen(false); navigate(sectionPaths[name]) }
 
-  return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+  if (location.pathname === '/welcome') return <Landing onStart={() => { setAuthMode('register'); setSignedIn(false); navigate('/login') }} onLogin={() => { setAuthMode('login'); setSignedIn(false); navigate('/login') }} />
+  if (onboarding) return <Onboarding initialProfile={profile} onComplete={next => { changeProfile(next); setOnboarding(false) }} />
+  if (!signedIn) return <Auth mode={authMode} setMode={setAuthMode} onLogin={() => { setSignedIn(true); saveDemoData('signedIn', true) }} onRegister={name => { changeProfile({ ...profile, name }); setSignedIn(true); saveDemoData('signedIn', true); setOnboarding(true) }} />
+  return <div className={`app-shell ${theme === 'dark' ? 'dark-theme' : ''}`}>
+    {sidebarOpen && <button aria-label="Close navigation" className="mobile-scrim" onClick={() => setSidebarOpen(false)} />}
+    <aside className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}>
+      <button className="brand" onClick={() => navigate('/welcome')}><div className="brand-mark"><Activity size={21} strokeWidth={2.5} /></div><span>fitlife<span className="brand-light">.ai</span></span></button>
+      <div className="workspace"><span className="workspace-dot"/> Personal workspace <ChevronDown size={14}/></div>
+      {navGroups.map(group => <div className="nav-group" key={group.label}><div className="nav-label">{group.label}</div>{group.items.map(({ name, icon: Icon }) => <button key={name} className={`nav-item ${section === name ? 'active' : ''}`} onClick={() => openSection(name)}><Icon size={18}/><span>{name}</span>{name === 'AI Assistant' && <span className="new-pill">NEW</span>}</button>)}</div>)}
+      <div className="sidebar-bottom"><div className="coach-card"><div className="coach-spark"><Sparkles size={16}/></div><b>Your weekly check-in</b><p>You’re building a great habit. Keep your 4-day streak going!</p><button onClick={() => openSection('Progress Reports')}>See your progress <ArrowRight size={14}/></button></div><div className="sidebar-user"><div className="avatar">AM</div><div className="user-meta"><b>{profile.name}</b><span>Free plan</span></div><button aria-label="Open settings" onClick={() => openSection('Settings')}><MoreHorizontal size={19}/></button></div></div>
+    </aside>
+    <main className="main-area"><header className="topbar"><button className="icon-button mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Open navigation"><Menu size={21}/></button><div className="breadcrumb">Workspace <ChevronRight size={14}/> <b>{section}</b></div><div className="topbar-actions"><span className="today-date"><CalendarDays size={15}/> Monday, June 16</span><button className="icon-button" aria-label="Help" onClick={() => flash('Help center is coming soon')}><CircleHelp size={18}/></button><button className="icon-button notification" aria-label="Notifications" onClick={() => flash('You’re all caught up')}><Bell size={18}/><i/></button><div className="top-avatar">AM</div></div></header>
+      <div className="page-content">{section === 'Dashboard' && <Dashboard profile={profile} steps={steps} meals={meals} water={water} calories={calories} protein={protein} workouts={workouts} onNavigate={openSection} onAdd={() => setModal('workout')} period={period} setPeriod={setPeriod} />}
+        {section === 'My Profile' && <Profile profile={profile} bmi={bmi} onSave={changeProfile} flash={flash}/>}
+        {section === 'Workout Planner' && <WorkoutPage workouts={workouts} onAdd={() => setModal('workout')} onEdit={id => { setEditingWorkout(workouts.find(w => w.id === id) ?? null); setModal('workout') }} onToggle={id => changeWorkouts(workouts.map(w => w.id === id ? { ...w, complete: !w.complete } : w))} onDelete={id => { if (window.confirm('Delete this workout?')) changeWorkouts(workouts.filter(w => w.id !== id)) }} onGenerate={generateWorkoutPlan} profile={profile} />}
+        {section === 'Nutrition' && <Nutrition meals={meals} calories={calories} protein={protein} water={water} onAdd={() => setModal('meal')} onEdit={id => { setEditingMeal(meals.find(m => m.id === id) ?? null); setModal('meal') }} onDelete={id => changeMeals(meals.filter(m => m.id !== id))} onWater={changeWater} />}
+        {section === 'Activity Tracker' && <ActivityPage steps={steps} onSteps={changeSteps} />}
+        {section === 'Sleep & Wellness' && <SleepPage flash={flash}/>}
+        {section === 'Progress Reports' && <ProgressPage profile={profile} bmi={bmi} onWeight={() => setModal('weight')} />}
+        {section === 'AI Assistant' && <Assistant chat={chat} input={chatInput} setInput={setChatInput} pending={chatPending} mode={fitnessCoach.mode} onClear={() => { const fresh = [{ role: 'assistant' as const, text: 'Chat cleared. What fitness or wellness question can I help with?' }]; setChat(fresh); saveDemoData('chat', fresh) }} onSend={async () => { const message = chatInput.trim(); if (!message || chatPending) return; setChatInput(''); setChatPending(true); try { const history = [...chat, { role: 'user' as const, text: message }]; const answer = await fitnessCoach.respond(message, { ...profile, history }); setChat(current => { const next = [...current, { role: 'user' as const, text: message }, { role: 'assistant' as const, text: answer }]; saveDemoData('chat', next); return next }) } catch (error) { const detail = error instanceof Error ? error.message : 'The assistant could not respond. Please try again.'; setChat(current => { const next = [...current, { role: 'user' as const, text: message }, { role: 'assistant' as const, text: detail }]; saveDemoData('chat', next); return next }) } finally { setChatPending(false) } }} />}
+        {section === 'Settings' && <SettingsPage profile={profile} theme={theme} onTheme={next => { setTheme(next); saveDemoData('theme', next) }} onLogout={() => { setSignedIn(false); saveDemoData('signedIn', false) }} flash={flash}/>}</div>
+    </main>
+    {modal && <EntryModal type={modal} initialMeal={editingMeal} initialWorkout={editingWorkout} onClose={closeModal} onSave={saveEntry} />}
+    {toast && <div className="toast"><Check size={17}/>{toast}</div>}
+  </div>
 }
 
-export default App
+function PageTitle({ eyebrow, title, subtitle, action }: { eyebrow?: string; title: string; subtitle?: string; action?: React.ReactNode }) { return <div className="page-heading"><div>{eyebrow && <div className="eyebrow">{eyebrow}</div>}<h1>{title}</h1>{subtitle && <p>{subtitle}</p>}</div>{action}</div> }
+function Landing({ onStart, onLogin }: { onStart: () => void; onLogin: () => void }) {
+  return <div className="landing-page"><header className="landing-nav"><div className="brand"><div className="brand-mark"><Activity size={21}/></div><span>fitlife<span className="brand-light">.ai</span></span></div><nav><a href="#features">Features</a><a href="#how-it-works">How it works</a></nav><div><button className="landing-login" onClick={onLogin}>Log in</button><button className="button button-primary" onClick={onStart}>Get started <ArrowRight size={15}/></button></div></header><main><section className="landing-hero"><div className="landing-copy"><span className="landing-kicker"><Sparkles size={13}/> YOUR PERSONAL WELLNESS COMPANION</span><h1>A healthier you,<br/>on <em>your terms.</em></h1><p>Make fitness feel more personal. FitLife AI brings your movement, nutrition, rest, and progress into one encouraging space.</p><div className="landing-actions"><button className="button button-primary" onClick={onStart}>Start your journey <ArrowRight size={16}/></button><span><i/> Free to explore · No card required</span></div><div className="landing-social-proof"><div className="proof-avatars"><i>J</i><i>M</i><i>A</i><i>+</i></div><div><b>A little progress, every day</b><span>Build habits that fit your life</span></div></div></div><div className="landing-preview"><div className="preview-orbit orbit-a"/><div className="preview-orbit orbit-b"/><div className="preview-card"><div className="preview-top"><div><span>MONDAY, JUNE 16</span><b>Good morning, Alex 👋</b></div><div className="preview-avatar">AM</div></div><div className="preview-goal"><div><Target size={18}/></div><span><small>YOUR FOCUS THIS WEEK</small><b>Build strength</b></span><span className="preview-streak">🔥 4 days</span></div><div className="preview-metrics"><div><span>Steps</span><b>7,824</b><i style={{width:'78%'}}/></div><div><span>Active calories</span><b>486</b><i style={{width:'68%'}}/></div><div><span>Sleep</span><b>7h 24m</b><i style={{width:'86%'}}/></div></div><div className="preview-chart-title"><b>Your weekly movement</b><span>↗ 8.4%</span></div><div className="preview-bars">{[37,58,47,83,66,42,58].map((h,i)=><span key={i} style={{height:`${h}%`}}><i/></span>)}</div><div className="preview-days"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div></div><div className="float-note note-workout"><div><Dumbbell size={16}/></div><span><b>Workout complete</b><small>45 min · Strength</small></span><Check size={16}/></div><div className="float-note note-water"><div><Droplets size={16}/></div><span><b>Hydration on track</b><small>5 of 8 glasses</small></span></div></div></section><section className="landing-trust"><span>YOUR WELLNESS, ALL IN ONE PLACE</span><div><i/><b>Move</b><i/><b>Eat well</b><i/><b>Rest</b><i/><b>Grow</b></div></section><section className="landing-features" id="features"><div className="landing-section-heading"><span className="landing-kicker">A ROUTINE THAT WORKS FOR YOU</span><h2>Wellness that meets you<br/>where you are.</h2><p>Find your rhythm with simple tools and small steps that add up over time.</p></div><div className="feature-cards"><div><span className="feature-icon mint"><Dumbbell size={19}/></span><b>Move with intention</b><p>Build a workout plan around your goals, schedule, and experience.</p></div><div><span className="feature-icon peach"><Salad size={19}/></span><b>Find your balance</b><p>Keep track of the meals, macros, and hydration that fuel your day.</p></div><div><span className="feature-icon lilac"><Moon size={19}/></span><b>Make room to recover</b><p>Notice your sleep and wellness habits with gentle guidance.</p></div><div><span className="feature-icon blue"><TrendingUp size={19}/></span><b>Celebrate your progress</b><p>See your consistency over time and recognize how far you’ve come.</p></div></div></section><section className="landing-how" id="how-it-works"><div><span className="landing-kicker">GET STARTED IN A FEW STEPS</span><h2>A plan that starts<br/>with <em>you.</em></h2><p>Tell us what you want to work toward. Then shape a steady routine that feels realistic for the life you have.</p><button className="button button-primary" onClick={onStart}>Build my routine <ArrowRight size={15}/></button></div><div className="how-steps"><div><span>01</span><div><b>Set your direction</b><p>Choose a goal that feels meaningful to you right now.</p></div></div><div><span>02</span><div><b>Make a plan</b><p>Explore workouts, meals, and habits that fit your week.</p></div></div><div><span>03</span><div><b>Keep showing up</b><p>Track your progress and adjust as you learn what works.</p></div></div></div></section></main><footer className="landing-footer"><div className="brand"><div className="brand-mark"><Activity size={18}/></div><span>fitlife<span className="brand-light">.ai</span></span></div><span>Progress at your pace. Wellness on your terms.</span><span>© 2026 FitLife AI</span></footer></div>
+}
+function Dashboard({ profile, steps, meals, water, calories, protein, workouts, onNavigate, onAdd, period, setPeriod }: { profile: UserProfile; steps: number; meals: Meal[]; water: number; calories: number; protein: number; workouts: Workout[]; onNavigate: (section: Section) => void; onAdd: () => void; period: string; setPeriod: (value: string) => void }) {
+  const progress = Math.min(100, Math.round(steps / 10000 * 100))
+  void meals
+  return <><PageTitle eyebrow="MONDAY, JUNE 16" title={`Good morning, ${profile.name.split(' ')[0]} 👋`} subtitle="Here’s your wellness snapshot for today." action={<button className="button button-primary" onClick={onAdd}><Plus size={17}/> Log a workout</button>}/>
+    <section className="goal-banner"><div className="goal-icon"><Target size={21}/></div><div className="goal-copy"><span className="banner-label">YOUR FOCUS THIS WEEK</span><b>{profile.goal}</b><p>You’re making steady progress. Keep showing up for yourself.</p></div><div className="goal-streak"><span className="streak-number">4</span><span>day streak <Flame size={15} fill="currentColor"/></span></div><button className="banner-link" onClick={() => onNavigate('Progress Reports')}>View goals <ArrowRight size={15}/></button></section>
+    <div className="metric-grid"><Metric label="Steps" value={steps.toLocaleString()} goal="of 10,000 steps" icon={Footprints} color="mint" progress={progress} change="12%"/><Metric label="Active calories" value="486" goal="of 600 kcal" icon={Flame} color="orange" progress={81} change="8%"/><Metric label="Active minutes" value="42" goal="of 60 min" icon={Clock3} color="blue" progress={70} change="5%"/><Metric label="Sleep" value="7h 24m" goal="of 8 hours" icon={Moon} color="purple" progress={92} change="Great"/></div>
+    <div className="dashboard-grid"><section className="card activity-card"><div className="card-head"><div><h2>Activity overview</h2><p>Your steps throughout the week</p></div><select className="select-small" value={period} onChange={e => setPeriod(e.target.value)}><option>This week</option><option>Last week</option><option>This month</option></select></div><div className="chart-legend"><span><i className="legend-green"/> Steps</span><span><i className="legend-gray"/> Daily goal</span></div><div className="chart-wrap"><ResponsiveContainer width="100%" height="100%"><AreaChart data={activityData(period)} margin={{ top: 12, right: 8, bottom: 0, left: -18 }}><defs><linearGradient id="stepsGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#35c993" stopOpacity={0.19}/><stop offset="100%" stopColor="#35c993" stopOpacity={0}/></linearGradient></defs><CartesianGrid vertical={false} stroke="#edf0ee" strokeDasharray="4 5"/><XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fill: '#89928d', fontSize: 11 }}/><YAxis axisLine={false} tickLine={false} tick={{ fill: '#89928d', fontSize: 11 }} tickFormatter={v => `${v / 1000}k`}/><Tooltip contentStyle={{ border: '1px solid #e8eeea', borderRadius: 12, fontSize: 12 }}/><Area type="monotone" dataKey="goal" stroke="#cbd7d0" strokeDasharray="5 5" strokeWidth={1.5} fill="transparent"/><Area type="monotone" dataKey="steps" stroke="#2abb84" strokeWidth={2.5} fill="url(#stepsGradient)" activeDot={{ r: 5, stroke: '#fff', strokeWidth: 2 }}/></AreaChart></ResponsiveContainer></div><div className="chart-foot"><span><b>56,400</b> <span>total steps</span></span><span className="trend-positive"><ArrowUpRight size={15}/> 8.4% <span>vs last week</span></span></div></section>
+      <section className="card nutrition-card"><div className="card-head"><div><h2>Nutrition today</h2><p>You’re doing great with your intake</p></div><button className="text-button" onClick={() => onNavigate('Nutrition')}>Details <ArrowRight size={14}/></button></div><div className="calorie-total"><b>{calories}</b><span> / 2,200 kcal</span></div><ProgressBar value={Math.min(100, calories / 2200 * 100)} /><div className="macro-list"><Macro name="Protein" value={`${protein}g`} total="150g" progress={protein / 150 * 100} color="green"/><Macro name="Carbs" value="94g" total="220g" progress={43} color="amber"/><Macro name="Fat" value="38g" total="70g" progress={54} color="violet"/></div><button className="soft-button full-button" onClick={() => onNavigate('Nutrition')}><Plus size={16}/> Log a meal</button></section>
+      <section className="card workouts-card"><div className="card-head"><div><h2>Recent workouts</h2><p>Your movement, at a glance</p></div><button className="text-button" onClick={() => onNavigate('Workout Planner')}>View all <ArrowRight size={14}/></button></div><div className="workout-list">{workouts.slice(0, 3).map(w => <div className="workout-row" key={w.id}><div className={`workout-icon ${w.category === 'Cardio' ? 'cardio' : ''}`}><Dumbbell size={17}/></div><div className="workout-info"><b>{w.name}</b><span>{w.day} · {w.duration} min</span></div><span className={`status-pill ${w.complete ? 'done' : 'planned'}`}>{w.complete ? 'Completed' : 'Planned'}</span></div>)}</div></section>
+      <section className="card progress-card"><div className="card-head"><div><h2>Your daily goals</h2><p>Small steps add up</p></div><button className="more-button" aria-label="More options" onClick={() => onNavigate('Progress Reports')}><MoreHorizontal size={20}/></button></div><div className="daily-goal"><div className="goal-ring"><svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="32"/><circle className="ring-value" cx="40" cy="40" r="32" strokeDasharray={`${progress * 2.01} 201`}/></svg><div><b>{progress}%</b></div></div><div><b>Daily movement</b><p>{steps.toLocaleString()} of 10,000 steps</p><span className="trend-positive"><Check size={13}/> {progress >= 80 ? 'Almost there!' : 'Keep it going'}</span></div></div><div className="quick-action"><div className="quick-icon"><Droplets size={17}/></div><div><b>Water intake</b><span>{water} of 8 glasses today</span></div><button onClick={() => onNavigate('Nutrition')} aria-label="Track water"><Plus size={17}/></button></div></section></div>
+  </>
+}
+function Metric({ label, value, goal, icon: Icon, color, progress, change }: { label: string; value: string; goal: string; icon: typeof Home; color: string; progress: number; change: string }) { return <div className="metric-card"><div className={`metric-icon ${color}`}><Icon size={18}/></div><div className="metric-label">{label}</div><div className="metric-value">{value}</div><div className="metric-goal">{goal}</div><div className="metric-bottom"><ProgressBar value={progress} color={color}/><span className="metric-change"><ArrowUpRight size={13}/>{change}</span></div></div> }
+function ProgressBar({ value, color = 'green' }: { value: number; color?: string }) { return <div className={`progress-track ${color}`}><span style={{ width: `${Math.min(100, value)}%` }}/></div> }
+function Macro({ name, value, total, progress, color }: { name: string; value: string; total: string; progress: number; color: string }) { return <div className="macro-row"><div><b>{name}</b><span>{value} <i>/ {total}</i></span></div><ProgressBar value={progress} color={color}/></div> }
+
+function Profile({ profile, bmi, onSave, flash }: { profile: UserProfile; bmi: string; onSave: (p: UserProfile) => void; flash: (s: string) => void }) {
+  const [draft, setDraft] = useState(profile)
+  const set = (key: keyof UserProfile, value: string | number) => setDraft({ ...draft, [key]: value })
+  const submit = (e: React.FormEvent) => { e.preventDefault(); if (!draft.name.trim() || draft.age < 13 || draft.height < 90 || draft.weight < 30) { flash('Check your details and try again'); return } onSave(draft); flash('Profile saved') }
+  return <><PageTitle eyebrow="YOUR ACCOUNT" title="My profile" subtitle="Your profile helps us tailor recommendations to you."/><form className="card form-card profile-form" onSubmit={submit}><div className="profile-cover"><div className="profile-photo">{profile.name.split(' ').map(n => n[0]).join('')}</div><div><b>{profile.name}</b><span>Member since June 2025</span></div><span className="profile-badge"><Check size={13}/> Profile active</span></div><div className="form-section"><h2>Personal details</h2><div className="form-grid"><Field label="Full name"><input value={draft.name} onChange={e => set('name', e.target.value)} required/></Field><Field label="Age"><input type="number" min="13" max="100" value={draft.age} onChange={e => set('age', +e.target.value)} required/></Field><Field label="Gender"><select value={draft.gender} onChange={e => set('gender', e.target.value)}><option>Prefer not to say</option><option>Female</option><option>Male</option><option>Non-binary</option></select></Field><Field label="Height (cm)"><input type="number" min="90" max="250" value={draft.height} onChange={e => set('height', +e.target.value)} required/></Field><Field label="Weight (kg)"><input type="number" min="30" max="300" step="0.1" value={draft.weight} onChange={e => set('weight', +e.target.value)} required/></Field><Field label="Fitness goal"><select value={draft.goal} onChange={e => set('goal', e.target.value)}><option>Build strength</option><option>Weight loss</option><option>Muscle gain</option><option>Body recomposition</option><option>General fitness</option><option>Improve endurance</option></select></Field><Field label="Experience"><select value={draft.experience} onChange={e => set('experience', e.target.value)}><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select></Field><Field label="Preferred workout"><select value={draft.workout} onChange={e => set('workout', e.target.value)}><option>Strength training</option><option>Walking</option><option>Running</option><option>Yoga</option><option>Cycling</option><option>Mixed training</option></select></Field><Field label="Workout days per week"><select value={draft.days} onChange={e => set('days', +e.target.value)}>{[2,3,4,5,6].map(n => <option key={n} value={n}>{n} days</option>)}</select></Field><Field label="Dietary preference"><select value={draft.diet} onChange={e => set('diet', e.target.value)}><option>Balanced</option><option>Vegetarian</option><option>Vegan</option><option>Keto</option><option>Pescatarian</option></select></Field></div></div><div className="bmi-note"><div className="metric-icon mint"><Heart size={18}/></div><div><b>Your BMI is {bmi}</b><span>BMI is a screening measure and doesn’t account for individual differences in body composition.</span></div><span className="bmi-label">{+bmi < 18.5 ? 'Below range' : +bmi < 25 ? 'Healthy range' : +bmi < 30 ? 'Above range' : 'High range'}</span></div><div className="form-actions"><button className="button button-primary" type="submit">Save changes</button></div></form></>
+}
+function Field({ label, children }: { label: string; children: React.ReactNode }) { return <label className="field"><span>{label}</span>{children}</label> }
+
+function WorkoutPage({ workouts, onAdd, onEdit, onToggle, onDelete, onGenerate, profile }: { workouts: Workout[]; onAdd: () => void; onEdit: (id: number) => void; onToggle: (id: number) => void; onDelete: (id: number) => void; onGenerate: () => void; profile: UserProfile }) {
+ const [tab, setTab] = useState('My plan')
+ return <><PageTitle eyebrow="MOVE WITH PURPOSE" title="Workout planner" subtitle={`A ${profile.experience.toLowerCase()} plan built around your goal to ${profile.goal.toLowerCase()}.`} action={<button className="button button-primary" onClick={onAdd}><Plus size={17}/> Add workout</button>}/><div className="tab-row">{['My plan', 'Exercise library'].map(t => <button className={tab === t ? 'selected' : ''} onClick={() => setTab(t)} key={t}>{t}</button>)}</div>{tab === 'My plan' ? <><div className="plan-highlight"><div className="plan-highlight-text"><span className="banner-label">YOUR PERSONALIZED PLAN</span><h2>Build a stronger you</h2><p>{profile.days} sessions this week · Balanced strength & recovery</p><div className="plan-tags"><span><Dumbbell size={13}/> Strength</span><span><Clock3 size={13}/> 35–50 min</span><span><Target size={13}/> {profile.experience}</span></div></div><div className="plan-art"><div className="art-ring ring-one"/><div className="art-ring ring-two"/><Dumbbell size={68}/></div></div><div className="content-grid"><section className="card"><div className="card-head"><div><h2>This week</h2><p>{workouts.filter(w => w.complete).length} of {profile.days} sessions completed</p></div><span className="status-pill done">{Math.round(workouts.filter(w => w.complete).length / profile.days * 100)}% complete</span></div><div className="workout-list full-workouts">{workouts.map(w => <div className="workout-row" key={w.id}><button className={`check-circle ${w.complete ? 'checked' : ''}`} aria-label="Toggle completed" onClick={() => onToggle(w.id)}>{w.complete && <Check size={14}/>}</button><div className={`workout-icon ${w.category === 'Cardio' ? 'cardio' : ''}`}><Dumbbell size={17}/></div><div className="workout-info"><b>{w.name}</b><span>{w.day} · {w.category} · {w.duration} min</span></div><button className="delete-button" aria-label="Edit workout" onClick={() => onEdit(w.id)}><Pencil size={15}/></button><button className="delete-button" aria-label="Delete workout" onClick={() => onDelete(w.id)}><X size={16}/></button></div>)}{workouts.length === 0 && <div className="empty-state">No workouts planned yet. Add your first session to get started.</div>}</div></section><section className="card exercise-card"><div className="card-head"><div><h2>Recommended for you</h2><p>Picked for your current level</p></div></div>{[ ['Goblet squat','3 sets · 10 reps','Beginner'], ['Dumbbell row','3 sets · 12 reps','Intermediate'], ['Dead bug','3 sets · 10 each','All levels'] ].map(([title, meta, badge]) => <div className="exercise-row" key={title}><div className="exercise-icon"><Dumbbell size={16}/></div><div><b>{title}</b><span>{meta}</span></div><span className="exercise-level">{badge}</span></div>)}<button className="soft-button full-button" onClick={onGenerate}><Sparkles size={15}/> Regenerate plan</button></section></div></> : <div className="exercise-library card"><div className="card-head"><div><h2>Exercise library</h2><p>Start with controlled movements and build at your pace.</p></div></div>{['Bodyweight squat','Push-up','Dumbbell row','Glute bridge','Plank hold','Walking lunge'].map((name, i) => <div className="exercise-row" key={name}><div className="exercise-icon"><Dumbbell size={16}/></div><div><b>{name}</b><span>{['Legs · 3 × 12 reps','Chest · 3 × 8 reps','Back · 3 × 10 reps','Glutes · 3 × 12 reps','Core · 3 × 30 sec','Legs · 3 × 10 reps'][i]}</span></div><span className="exercise-level">{i % 2 ? 'Intermediate' : 'Beginner'}</span></div>)}</div>}</>
+}
+
+function Nutrition({ meals, calories, protein, water, onAdd, onEdit, onDelete, onWater }: { meals: Meal[]; calories: number; protein: number; water: number; onAdd: () => void; onEdit: (id: number) => void; onDelete: (id: number) => void; onWater: (n: number) => void }) {
+ const [day, setDay] = useState('Today')
+ return <><PageTitle eyebrow="FUEL YOUR DAY" title="Nutrition" subtitle="Good food is fuel for the life you want to live." action={<button className="button button-primary" onClick={onAdd}><Plus size={17}/> Log food</button>}/><div className="nutrition-summary-grid"><section className="card nutrition-overview"><div className="card-head"><div><h2>Daily nutrition</h2><p>Monday, June 16 · Keep your energy balanced</p></div><select className="select-small" value={day} onChange={e => setDay(e.target.value)}><option>Today</option><option>Yesterday</option></select></div><div className="calorie-ring-row"><div className="calorie-ring"><svg viewBox="0 0 150 150"><circle cx="75" cy="75" r="61"/><circle className="ring-value" cx="75" cy="75" r="61" strokeDasharray={`${Math.min(100, calories / 2200 * 100) * 3.83} 383`}/></svg><div><Flame size={17}/><b>{calories}</b><span>kcal eaten</span></div></div><div className="calorie-details"><span>Daily target</span><b>2,200 <small>kcal</small></b><span>Remaining</span><b className="green-text">{Math.max(0, 2200 - calories)} <small>kcal</small></b><ProgressBar value={calories / 2200 * 100}/><span className="subtle-label">{Math.round(calories / 2200 * 100)}% of your daily target</span></div></div><div className="macro-grid"><Macro name="Protein" value={`${protein}g`} total="150g" progress={protein / 150 * 100} color="green"/><Macro name="Carbs" value="94g" total="220g" progress={43} color="amber"/><Macro name="Fat" value="38g" total="70g" progress={54} color="violet"/></div></section><section className="card water-card"><div className="card-head"><div><h2>Water intake</h2><p>Stay hydrated, feel your best</p></div><div className="water-icon"><Droplets size={18}/></div></div><div className="water-amount"><b>{water * 250}</b><span> / 2,000 ml</span></div><ProgressBar value={water / 8 * 100}/><div className="water-cups">{Array.from({ length: 8 }, (_, i) => <button key={i} title={`${i + 1} glasses`} onClick={() => onWater(i + 1)} className={i < water ? 'filled' : ''}><Droplets size={18}/></button>)}</div><span className="subtle-label">{water} of 8 glasses · 250ml each</span><button className="soft-button full-button" onClick={() => onWater(Math.min(8, water + 1))}><Plus size={16}/> Add a glass</button></section></div><section className="card meals-card"><div className="card-head"><div><h2>Today’s meals</h2><p>{meals.length} items logged today</p></div><button className="text-button" onClick={onAdd}><Plus size={15}/> Add food</button></div>{['Breakfast', 'Lunch', 'Dinner', 'Snack'].map(type => { const list = meals.filter(m => m.meal === type); return <div className="meal-group" key={type}><div className="meal-label">{type}<span>{list.reduce((s, m) => s + m.calories, 0)} kcal</span></div>{list.length ? list.map(m => <div className="meal-row" key={m.id}><div className="meal-dot"/><div className="meal-name"><b>{m.name}</b><span>{m.protein}g protein · {m.carbs}g carbs · {m.fat}g fat</span></div><b className="meal-calories">{m.calories} <small>kcal</small></b><button className="delete-button" aria-label="Edit meal" onClick={() => onEdit(m.id)}><Pencil size={15}/></button><button className="delete-button" aria-label="Delete meal" onClick={() => onDelete(m.id)}><X size={16}/></button></div>) : <button className="add-meal-row" onClick={onAdd}><Plus size={15}/> Add {type.toLowerCase()}</button>}</div> })}</section></>
+}
+
+function ActivityPage({ steps, onSteps }: { steps: number; onSteps: (n: number) => void }) {
+ const [period, setPeriod] = useState('Week')
+ return <><PageTitle eyebrow="EVERY MOVE COUNTS" title="Activity tracker" subtitle="Your consistency is what creates change." action={<button className="button button-secondary" onClick={() => onSteps(steps + 500)}><Plus size={16}/> Add 500 steps</button>}/><div className="metric-grid activity-metrics"><Metric label="Steps today" value={steps.toLocaleString()} goal="of 10,000 steps" icon={Footprints} color="mint" progress={steps / 100} change="12%"/><Metric label="Distance" value="5.8 km" goal="of 8 km" icon={ArrowRight} color="blue" progress={72} change="6%"/><Metric label="Calories burned" value="486 kcal" goal="of 600 kcal" icon={Flame} color="orange" progress={81} change="8%"/><Metric label="Active minutes" value="42 min" goal="of 60 min" icon={Clock3} color="purple" progress={70} change="5%"/></div><section className="card activity-detail"><div className="card-head"><div><h2>Movement over time</h2><p>See how your activity adds up</p></div><div className="segmented">{['Week','Month'].map(x => <button onClick={() => setPeriod(x)} className={period === x ? 'active' : ''} key={x}>{x}</button>)}</div></div><div className="chart-wrap large-chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={activityData(period)} margin={{ top: 15, right: 15, left: -10, bottom: 0 }}><defs><linearGradient id="activityGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#35c993" stopOpacity={0.2}/><stop offset="100%" stopColor="#35c993" stopOpacity={0}/></linearGradient></defs><CartesianGrid vertical={false} stroke="#edf0ee" strokeDasharray="4 5"/><XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fill: '#89928d', fontSize: 12 }}/><YAxis axisLine={false} tickLine={false} tick={{ fill: '#89928d', fontSize: 12 }} tickFormatter={v => `${v / 1000}k`}/><Tooltip/><Area type="monotone" dataKey="goal" stroke="#cbd7d0" strokeDasharray="5 5" fill="transparent"/><Area type="monotone" dataKey="steps" stroke="#2abb84" strokeWidth={2.5} fill="url(#activityGradient)"/></AreaChart></ResponsiveContainer></div></section><div className="content-grid"><section className="card"><div className="card-head"><div><h2>Activity breakdown</h2><p>Today’s movement summary</p></div></div><div className="breakdown-row"><div className="metric-icon mint"><Footprints size={17}/></div><div><b>Walking</b><span>5,240 steps · 3.9 km</span></div><strong>286 <small>kcal</small></strong></div><div className="breakdown-row"><div className="metric-icon orange"><Dumbbell size={17}/></div><div><b>Strength training</b><span>42 min · 1 session</span></div><strong>200 <small>kcal</small></strong></div></section><section className="card"><div className="card-head"><div><h2>Weekly consistency</h2><p>Days you hit your step goal</p></div></div><div className="consistency-number"><b>4</b><span>of 7 days</span></div><div className="weekday-bars">{weekData.map((d) => <div key={d.day}><span className={d.steps >= d.goal ? 'hit' : ''} style={{ height: `${Math.max(20, d.steps / 12000 * 74)}px` }}/><small>{d.day[0]}</small></div>)}</div></section></div></>
+}
+
+function SleepPage({ flash }: { flash: (s: string) => void }) {
+ return <><PageTitle eyebrow="REST & RESET" title="Sleep & wellness" subtitle="Recovery is where the progress happens."/><div className="metric-grid"><Metric label="Last night" value="7h 24m" goal="of 8 hours" icon={Moon} color="purple" progress={92} change="Great"/><Metric label="Sleep quality" value="84" goal="of 100 score" icon={Heart} color="mint" progress={84} change="6%"/><Metric label="Mindful minutes" value="12 min" goal="of 15 minutes" icon={Brain} color="blue" progress={80} change="On track"/><Metric label="Bedtime" value="10:42 pm" goal="Target: 10:30 pm" icon={Clock3} color="orange" progress={90} change="12m later"/></div><div className="content-grid wellness-grid"><section className="card sleep-card"><div className="card-head"><div><h2>Sleep schedule</h2><p>Your rest over the past week</p></div><span className="sleep-score"><Moon size={14}/> 84 avg</span></div><div className="sleep-week">{[['M','7.5'],['T','8.1'],['W','6.8'],['T','7.2'],['F','8'],['S','6.4'],['S','7.4']].map(([d,h],i)=><div key={i}><div className="sleep-column"><span style={{ height: `${Number(h) / 9 * 135}px` }}/></div><small>{d}</small><b>{h}h</b></div>)}</div><div className="sleep-range"><span><i/> Sleep duration</span><span>Recommended 7–9 hours</span></div></section><section className="wellness-prompt"><div className="prompt-stars"><Sparkles size={18}/></div><span className="banner-label">A MOMENT FOR YOU</span><h2>Make space to reset</h2><p>A short breathing break can help you feel more present and ready for what’s next.</p><button className="button button-light" onClick={() => flash('Starting a 5-minute breathing session')}>Start 5-minute meditation <ArrowRight size={15}/></button><div className="prompt-decoration"><Moon size={78}/></div></section></div><section className="card recommendation-card"><div className="card-head"><div><h2>Wellness ideas</h2><p>Gentle ways to care for yourself today</p></div></div><div className="idea-grid">{[['🌙','Wind down','Try putting your phone away 30 minutes before bed.'],['🌿','Take a mindful pause','Step outside and take five slow, deep breaths.'],['💧','Hydrate regularly','A glass of water can help support your energy.']].map(([icon,title,desc])=><div className="idea-item" key={title}><span>{icon}</span><b>{title}</b><p>{desc}</p></div>)}</div></section></>
+}
+
+function ProgressPage({ profile, bmi, onWeight }: { profile: UserProfile; bmi: string; onWeight: () => void }) {
+ const points = useMemo(() => [{ day: 'May 19', weight: profile.weight + 1.7 },{ day: 'May 26', weight: profile.weight + 1.4 },{ day: 'Jun 2', weight: profile.weight + 1.2 },{ day: 'Jun 9', weight: profile.weight + .6 },{ day: 'Jun 16', weight: profile.weight }], [profile.weight])
+ return <><PageTitle eyebrow="YOUR JOURNEY SO FAR" title="Progress reports" subtitle="Celebrate the effort you’ve been putting in." action={<button className="button button-primary" onClick={onWeight}><Plus size={16}/> Log weight</button>}/><div className="metric-grid"><Metric label="Current weight" value={`${profile.weight} kg`} goal="Your latest check-in" icon={TrendingUp} color="mint" progress={64} change="−1.2 kg"/><Metric label="BMI" value={bmi} goal="Screening measure" icon={Heart} color="blue" progress={68} change="Healthy range"/><Metric label="Workouts this month" value="14" goal="of 16 planned" icon={Dumbbell} color="orange" progress={87} change="2 to go"/><Metric label="Active days" value="18 days" goal="this month" icon={CalendarDays} color="purple" progress={60} change="3%"/></div><div className="content-grid"><section className="card progress-chart-card"><div className="card-head"><div><h2>Weight trend</h2><p>Steady progress over the last 5 weeks</p></div><span className="trend-positive"><ArrowDownRight size={16}/> 1.2 kg</span></div><div className="chart-wrap large-chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={points} margin={{ top: 12, right: 10, left: -18, bottom: 0 }}><defs><linearGradient id="weightGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#35c993" stopOpacity={0.19}/><stop offset="100%" stopColor="#35c993" stopOpacity={0}/></linearGradient></defs><CartesianGrid vertical={false} stroke="#edf0ee" strokeDasharray="4 5"/><XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fill:'#89928d',fontSize:11 }}/><YAxis domain={['dataMin - 1','dataMax + 1']} axisLine={false} tickLine={false} tick={{ fill:'#89928d',fontSize:11 }}/><Tooltip/><Area type="monotone" dataKey="weight" stroke="#2abb84" strokeWidth={2.5} fill="url(#weightGradient)"/></AreaChart></ResponsiveContainer></div></section><section className="card consistency-card"><div className="card-head"><div><h2>Workout consistency</h2><p>Sessions completed</p></div></div><div className="consistency-number"><b>14</b><span>workouts this month</span></div><div className="consistency-bars">{[55,72,48,88,61,96,76,58,84,67,100,80].map((height,i)=><span key={i} style={{height:`${height}%`}}/>)}</div><div className="chart-foot"><span>Jun 1</span><span>Jun 30</span></div></section></div><section className="card milestone-card"><div className="milestone-icon"><Target size={20}/></div><div><b>You’re building momentum</b><p>You’ve been active 18 days this month. That’s a habit worth celebrating.</p></div><span className="milestone-stamp">18 <small>ACTIVE DAYS</small></span></section></>
+}
+
+function CoachText({ text }: { text: string }) {
+  return <>{text.split('\n').map((line, index) => <span key={index}>{index > 0 && <br/>}{line.split(/(\*\*[^*]+\*\*)/g).map((part, partIndex) => part.startsWith('**') && part.endsWith('**') ? <strong key={partIndex}>{part.slice(2, -2)}</strong> : part)}</span>)}</>
+}
+
+function Assistant({ chat, input, setInput, onSend, onClear, pending, mode }: { chat: { role: 'assistant'|'user'; text: string }[]; input: string; setInput: (s: string) => void; onSend: () => void; onClear: () => void; pending: boolean; mode: 'live'|'local' }) {
+ return <><PageTitle eyebrow="YOUR PERSONAL WELLNESS GUIDE" title="AI fitness assistant" subtitle="A little guidance can make the next step feel easier."/><div className="assistant-shell"><aside className="assistant-aside"><div className="assistant-orb"><Sparkles size={26}/></div><h2>Your FitLife coach</h2><p>Here to help you find a routine that fits your life, one question at a time.</p><div className="coach-topics"><span>Suggested topics</span>{['How do I build a workout habit?','What should I eat after training?','How can I improve my sleep?'].map(q=><button onClick={() => setInput(q)} key={q}>{q}<ArrowRight size={14}/></button>)}</div><div className="ai-disclaimer">FitLife coach shares general wellness information, not medical advice. Talk with a professional for personal health guidance.</div></aside><div className="chat-panel"><div className="chat-header"><div className="assistant-mini"><Sparkles size={15}/></div><div><b>FitLife coach</b><span><i/> {mode === 'live' ? 'Connected AI service' : 'Local knowledge · Not live AI'}</span></div><button className="more-button" aria-label="Clear chat" title="Clear chat" onClick={() => { if (window.confirm('Clear this conversation?')) onClear() }}><X size={17}/></button></div><div className="chat-messages">{chat.map((item,i)=><div key={i} className={`chat-row ${item.role}`}><div className="chat-avatar">{item.role === 'assistant' ? <Sparkles size={14}/> : 'AM'}</div><div className="chat-bubble"><CoachText text={item.text}/></div></div>)}{pending && <div className="chat-row assistant"><div className="chat-avatar"><Sparkles size={14}/></div><div className="chat-bubble">Thinking through your question…</div></div>}<div className="suggestion-label">TRY ASKING</div><div className="suggestion-chips">{['Quick 20-minute workout','Easy protein-rich breakfast','Tips for a better night’s sleep'].map(q=><button key={q} onClick={() => setInput(q)}>{q}</button>)}</div></div><form className="chat-composer" onSubmit={e => {e.preventDefault(); onSend()}}><input value={input} onChange={e => setInput(e.target.value)} placeholder="Ask me anything about your wellness…"/><button disabled={!input.trim() || pending} aria-label="Send message"><ArrowRight size={18}/></button></form><div className="chat-footnote">{mode === 'local' ? 'Local fallback answers general fitness questions. Configure a backend endpoint for AI responses.' : 'AI responses are for general informational purposes.'}</div></div></div></>
+}
+
+function SettingsPage({ profile, theme, onTheme, onLogout, flash }: { profile: UserProfile; theme: 'light' | 'dark'; onTheme: (theme: 'light' | 'dark') => void; onLogout: () => void; flash: (s: string) => void }) {
+ const [toggles,setToggles]=useState({workout:true, progress:true, tips:false})
+ return <><PageTitle eyebrow="MAKE IT YOURS" title="Settings" subtitle="Manage your preferences and account."/><div className="settings-layout"><section className="card settings-card"><h2>Preferences</h2><p>Choose how FitLife keeps you in the loop.</p>{[['workout','Workout reminders','Get a nudge when it’s time to move.'],['progress','Weekly progress summary','A look back at your activity each week.'],['tips','Wellness tips','Occasional ideas for your routine.']].map(([key,title,desc])=><div className="setting-row" key={key}><div><b>{title}</b><span>{desc}</span></div><button className={`toggle ${toggles[key as keyof typeof toggles] ? 'on' : ''}`} onClick={() => setToggles({...toggles,[key]:!toggles[key as keyof typeof toggles]})} aria-label={`Toggle ${title}`}><i/></button></div>)}<div className="setting-row"><div><b>Appearance</b><span>Choose your preferred theme.</span></div><select className="select-small" value={theme} onChange={e => onTheme(e.target.value as 'light' | 'dark')}><option value="light">Light</option><option value="dark">Dark</option></select></div><div className="setting-row"><div><b>Units</b><span>Measurements used in your profile.</span></div><select className="select-small"><option>Metric (kg, cm)</option><option>Imperial (lb, in)</option></select></div></section><section className="card settings-card"><h2>Account</h2><p>Your FitLife demo account details.</p><div className="account-profile"><div className="avatar">{profile.name.split(' ').map(n=>n[0]).join('')}</div><div><b>{profile.name}</b><span>alex.morgan@example.com</span></div><button className="text-button" onClick={() => flash('Edit your profile in My Profile')}>Edit</button></div><div className="account-note"><Settings size={17}/><span>Your data is saved locally in this browser for this demo.</span></div><button className="logout-button" onClick={onLogout}><LogOut size={16}/> Sign out</button></section></div></>
+}
+
+function Auth({ mode, setMode, onLogin, onRegister }: { mode: 'login'|'register'|'forgot'; setMode: (m:'login'|'register'|'forgot')=>void; onLogin: ()=>void; onRegister: (name: string) => void }) {
+ const [show,setShow]=useState(false);const [name,setName]=useState('');const [email,setEmail]=useState('');const [password,setPassword]=useState('');const [error,setError]=useState('')
+ const heading=mode==='login'?'Welcome back':mode==='register'?'Create your account':'Reset your password'
+ return <div className="auth-page"><div className="auth-brand"><div className="brand-mark"><Activity size={21}/></div>fitlife<span>.ai</span></div><div className="auth-content"><div className="auth-card"><div className="auth-welcome-icon"><Sparkles size={20}/></div><h1>{heading}</h1><p>{mode==='login'?'Your next best day starts here.':mode==='register'?'Start building a healthier routine today.':'We’ll help you get back on track.'}</p><form onSubmit={e=>{e.preventDefault();setError('');if(mode==='forgot'){setError('If this email is registered, reset instructions are on their way.');return}if(password.length<6){setError('Use a password with at least 6 characters.');return}if(mode==="register") onRegister(name); else onLogin()}}>{mode==='register'&&<Field label="Full name"><input value={name} onChange={e=>setName(e.target.value)} placeholder="Your name" required/></Field>}<Field label="Email address"><input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com" required/></Field>{mode!=='forgot'&&<Field label="Password"><div className="password-wrap"><input type={show?'text':'password'} value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 6 characters" required/><button type="button" onClick={()=>setShow(!show)}>{show?'Hide':'Show'}</button></div></Field>}{mode==='login'&&<button className="forgot-link" type="button" onClick={()=>setMode('forgot')}>Forgot password?</button>}{error&&<div className="form-message">{error}</div>}<button className="button button-primary auth-submit">{mode==='login'?'Sign in':mode==='register'?'Create account':'Send reset link'}<ArrowRight size={16}/></button></form><div className="auth-switch">{mode==='login'?<>New to FitLife? <button onClick={()=>setMode('register')}>Create an account</button></>:<>Already have an account? <button onClick={()=>setMode('login')}>Sign in</button></>}</div></div><div className="auth-foot">By continuing, you agree to our <button>Terms</button> and <button>Privacy Policy</button></div></div><div className="auth-art"><div className="auth-art-glow"/><div className="auth-quote"><div className="auth-quote-mark">“</div><h2>Progress isn’t always linear. Showing up is what counts.</h2><span>YOUR JOURNEY, YOUR PACE.</span></div><div className="auth-decoration"><div className="auth-circle c1"/><div className="auth-circle c2"/><Activity size={68}/></div></div></div>
+}
+
+function Onboarding({ initialProfile, onComplete }: { initialProfile: UserProfile; onComplete: (profile: UserProfile) => void }) {
+  const [draft, setDraft] = useState<UserProfile>({ ...defaults, ...initialProfile })
+  const update = <K extends keyof UserProfile,>(key: K, value: UserProfile[K]) => setDraft({ ...draft, [key]: value })
+  const bmi = draft.height > 0 ? (draft.weight / ((draft.height / 100) ** 2)).toFixed(1) : '—'
+  return <div className="onboarding-page"><div className="onboarding-brand"><div className="brand-mark"><Activity size={20}/></div><span>fitlife<span className="brand-light">.ai</span></span></div><div className="onboarding-card"><div className="onboarding-progress"><span>STEP 1 OF 1</span><div><i/></div></div><span className="landing-kicker"><Sparkles size={13}/> YOUR ROUTINE STARTS WITH YOU</span><h1>Let’s make this personal.</h1><p>Share a few details so your FitLife dashboard feels more like yours.</p><form onSubmit={e => { e.preventDefault(); onComplete(draft) }}><div className="form-grid"><Field label="Full name"><input value={draft.name} onChange={e => update('name', e.target.value)} required/></Field><Field label="Age"><input type="number" min="13" max="100" value={draft.age} onChange={e => update('age', +e.target.value)} required/></Field><Field label="Gender"><select value={draft.gender} onChange={e => update('gender', e.target.value)}><option>Prefer not to say</option><option>Female</option><option>Male</option><option>Non-binary</option></select></Field><Field label="Height (cm)"><input type="number" min="90" max="250" value={draft.height} onChange={e => update('height', +e.target.value)} required/></Field><Field label="Weight (kg)"><input type="number" min="30" max="300" step="0.1" value={draft.weight} onChange={e => update('weight', +e.target.value)} required/></Field><Field label="Fitness experience"><select value={draft.experience} onChange={e => update('experience', e.target.value)}><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select></Field><Field label="Your main goal"><select value={draft.goal} onChange={e => update('goal', e.target.value)}>{['Weight loss','Muscle gain','Body recomposition','General fitness','Improve endurance','Build strength'].map(x => <option key={x}>{x}</option>)}</select></Field><Field label="Preferred workout"><select value={draft.workout} onChange={e => update('workout', e.target.value)}>{['Strength training','Walking','Running','Yoga','Cycling','Mixed training'].map(x => <option key={x}>{x}</option>)}</select></Field><Field label="Workout days per week"><select value={draft.days} onChange={e => update('days', +e.target.value)}>{[2,3,4,5,6].map(n => <option value={n} key={n}>{n} days</option>)}</select></Field><Field label="Dietary preference"><select value={draft.diet} onChange={e => update('diet', e.target.value)}>{['Balanced','Vegetarian','Vegan','Keto','Pescatarian'].map(x => <option key={x}>{x}</option>)}</select></Field></div><div className="bmi-note"><div className="metric-icon mint"><Heart size={18}/></div><div><b>Your BMI is {bmi}</b><span>BMI is a screening measure and does not account for individual differences in body composition.</span></div></div><button className="button button-primary onboarding-submit">Create my plan <ArrowRight size={16}/></button></form></div><span className="onboarding-foot">You can update these details any time in your profile.</span></div>
+}
+
+function EntryModal({ type, initialMeal, initialWorkout, onClose, onSave }: { type: 'meal'|'workout'|'weight'; initialMeal: Meal | null; initialWorkout: Workout | null; onClose:()=>void; onSave:(d:Record<string,string|number>)=>void }) {
+ const [name,setName]=useState(initialMeal?.name ?? initialWorkout?.name ?? '');const [meal,setMeal]=useState(initialMeal?.meal ?? 'Breakfast');const [calories,setCalories]=useState(initialMeal?.calories.toString() ?? '');const [protein,setProtein]=useState(initialMeal?.protein.toString() ?? '');const [carbs,setCarbs]=useState(initialMeal?.carbs.toString() ?? '');const [fat,setFat]=useState(initialMeal?.fat.toString() ?? '');const [category,setCategory]=useState(initialWorkout?.category ?? 'Strength');const [duration,setDuration]=useState(initialWorkout?.duration.toString() ?? '');const [weight,setWeight]=useState('')
+ const title=initialMeal?'Update meal':initialWorkout?'Update workout':type==='meal'?'Log a meal':type==='workout'?'Add a workout':'Update your weight'
+ return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}><form className="modal-card" onSubmit={e=>{e.preventDefault();if(type==='meal')onSave({name,meal,calories:Number(calories),protein:Number(protein||0),carbs:Number(carbs||0),fat:Number(fat||0)});else if(type==='workout')onSave({name,category,duration:Number(duration),day:'Today'});else onSave({weight:Number(weight)})}}><div className="modal-head"><div><span className="eyebrow">YOUR JOURNEY, YOUR PACE</span><h2>{title}</h2></div><button type="button" className="icon-button" onClick={onClose} aria-label="Close"><X size={19}/></button></div>{type==='meal'?<><Field label="Food item"><input value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Oatmeal with banana" required/></Field><div className="form-grid"><Field label="Meal"><select value={meal} onChange={e=>setMeal(e.target.value)}>{['Breakfast','Lunch','Dinner','Snack'].map(m=><option key={m}>{m}</option>)}</select></Field><Field label="Calories"><input type="number" min="0" value={calories} onChange={e=>setCalories(e.target.value)} required/></Field><Field label="Protein (g)"><input type="number" min="0" value={protein} onChange={e=>setProtein(e.target.value)}/></Field><Field label="Carbs (g)"><input type="number" min="0" value={carbs} onChange={e=>setCarbs(e.target.value)}/></Field><Field label="Fat (g)"><input type="number" min="0" value={fat} onChange={e=>setFat(e.target.value)}/></Field></div></>:type==='workout'?<><Field label="Workout name"><input value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Morning run" required/></Field><div className="form-grid"><Field label="Workout type"><select value={category} onChange={e=>setCategory(e.target.value)}><option>Strength</option><option>Cardio</option><option>Mobility</option><option>Yoga</option></select></Field><Field label="Duration (minutes)"><input type="number" min="1" max="300" value={duration} onChange={e=>setDuration(e.target.value)} required/></Field></div></>:<Field label="Current weight (kg)"><input type="number" min="30" max="300" step="0.1" value={weight} onChange={e=>setWeight(e.target.value)} placeholder="e.g. 72.4" required/></Field>}<div className="modal-actions"><button type="button" className="button button-quiet" onClick={onClose}>Cancel</button><button className="button button-primary"><Check size={16}/> Save entry</button></div></form></div>
+}
